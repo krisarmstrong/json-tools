@@ -11,13 +11,15 @@ from pathlib import Path
 from . import converters, json_ops
 
 FormatPair = tuple[str, str]
-FORMATS = ("csv", "json", "xml")
+FORMATS = ("csv", "json", "xml", "yaml")
 EXTENSION_MAP = {
     ".csv": "csv",
     ".tsv": "csv",
     ".json": "json",
     ".ndjson": "json",
     ".xml": "xml",
+    ".yaml": "yaml",
+    ".yml": "yaml",
 }
 SHORTCUT_FLAGS = {
     "csv_to_json": ("csv", "json"),
@@ -26,6 +28,12 @@ SHORTCUT_FLAGS = {
     "xml_to_json": ("xml", "json"),
     "csv_to_xml": ("csv", "xml"),
     "xml_to_csv": ("xml", "csv"),
+    "csv_to_yaml": ("csv", "yaml"),
+    "yaml_to_csv": ("yaml", "csv"),
+    "json_to_yaml": ("json", "yaml"),
+    "yaml_to_json": ("yaml", "json"),
+    "xml_to_yaml": ("xml", "yaml"),
+    "yaml_to_xml": ("yaml", "xml"),
 }
 
 
@@ -42,7 +50,7 @@ def setup_logging(verbose: bool, logfile: Path | None = None) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Swiss-army knife for JSON/CSV/XML files.")
+    parser = argparse.ArgumentParser(description="Swiss-army knife for JSON/CSV/XML/YAML files.")
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging.")
     parser.add_argument("-l", "--logfile", type=Path, help="Optional log file.")
 
@@ -224,6 +232,31 @@ _CONVERSION_HANDLERS: dict[FormatPair, Callable[[argparse.Namespace], None]] = {
     ),
     ("xml", "xml"): _conversion_handler(
         lambda args: converters.convert_xml_to_xml(args.input, args.output, args.encoding)
+    ),
+    ("csv", "yaml"): _conversion_handler(
+        lambda args: converters.convert_csv_to_yaml(
+            args.input, args.output, args.delimiter, args.encoding
+        )
+    ),
+    ("yaml", "csv"): _conversion_handler(
+        lambda args: converters.convert_yaml_to_csv(
+            args.input, args.output, args.delimiter, args.encoding
+        )
+    ),
+    ("json", "yaml"): _conversion_handler(
+        lambda args: converters.convert_json_to_yaml(args.input, args.output, args.encoding)
+    ),
+    ("yaml", "json"): _conversion_handler(
+        lambda args: converters.convert_yaml_to_json(args.input, args.output, args.encoding)
+    ),
+    ("xml", "yaml"): _conversion_handler(
+        lambda args: converters.convert_xml_to_yaml(args.input, args.output, args.encoding)
+    ),
+    ("yaml", "xml"): _conversion_handler(
+        lambda args: converters.convert_yaml_to_xml(args.input, args.output, args.encoding)
+    ),
+    ("yaml", "yaml"): _conversion_handler(
+        lambda args: converters.convert_yaml_to_yaml(args.input, args.output, args.encoding)
     ),
 }
 

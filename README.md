@@ -14,7 +14,7 @@ diffs, and formatters all share the same logging, error handling, and tests.
 
 ## Features
 
-- Convert between any combination of CSV, JSON, and XML (`csv↔json`, `json↔xml`, `csv↔xml`)
+- Convert between any combination of CSV, JSON, XML, and YAML
   with selectable delimiter/encoding plus XML root/row controls.
 - Pretty-print JSON with configurable indentation.
 - Pairwise JSON comparison with unified diffs written to stdout or a file.
@@ -34,7 +34,7 @@ pip install .
 json-tools -i data/devices.json -o export/devices.csv
 ```
 
-`json-tools` infers formats from file extensions (`.json`, `.csv`, `.xml`, `.tsv`, `.ndjson`). Override with
+`json-tools` infers formats from file extensions (`.json`, `.csv`, `.xml`, `.tsv`, `.ndjson`, `.yaml`, `.yml`). Override with
 `--from`/`--to` if the extensions are missing or ambiguous.
 
 Use shortcut switches if you prefer explicit intent:
@@ -46,7 +46,24 @@ json-tools --json-to-xml -i data.json -o data.xml
 json-tools --xml-to-json -i data.xml  -o data.json
 json-tools --csv-to-xml  -i data.csv  -o data.xml
 json-tools --xml-to-csv  -i data.xml  -o data.csv
+json-tools --json-to-yaml -i data.json -o data.yml
+json-tools --yaml-to-json -i data.yml -o data.json
+json-tools --csv-to-yaml -i rows.csv -o rows.yaml
+json-tools --yaml-to-csv -i rows.yaml -o rows.csv
+json-tools --xml-to-yaml -i tree.xml -o tree.yml
+json-tools --yaml-to-xml -i tree.yml -o tree.xml
 ```
+
+Use `yaml` for `--from` or `--to`. Each YAML file should contain one document.
+For CSV, use a list of mappings; for XML, use a mapping with one root element.
+When converting to another format, use string keys. PyYAML resolves aliases and
+turns unquoted dates and timestamps into values that are exported as ISO strings.
+Quote text such as `"yes"` or `"003"` to keep it a string. Recursive aliases,
+sets, binary values, and non-finite numbers cannot be exported to other formats.
+To limit alias expansion, conversion to JSON, CSV, or XML allows up to one
+million nodes and string characters combined, or 20 times the source length
+in characters, whichever is larger. Each reference counts separately. This
+check happens before writing and is not a byte limit on the formatted file.
 
 Every conversion also accepts:
 

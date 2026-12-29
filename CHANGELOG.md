@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Convert YAML to and from JSON, CSV, and XML, with automatic detection of `.yaml` and `.yml`.
+
 ## [2.0.3] - 2024-12-23
 
 ### Changed

@@ -5,11 +5,14 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import math
 from collections.abc import Iterable, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 from xml.etree.ElementTree import Element, SubElement, tostring
 
+import yaml
 from defusedxml import minidom
 from defusedxml.ElementTree import fromstring
 
@@ -17,12 +20,19 @@ __all__ = [
     "convert_csv_to_csv",
     "convert_csv_to_json",
     "convert_csv_to_xml",
+    "convert_csv_to_yaml",
     "convert_json_to_csv",
     "convert_json_to_json",
     "convert_json_to_xml",
+    "convert_json_to_yaml",
     "convert_xml_to_csv",
     "convert_xml_to_json",
     "convert_xml_to_xml",
+    "convert_xml_to_yaml",
+    "convert_yaml_to_csv",
+    "convert_yaml_to_json",
+    "convert_yaml_to_xml",
+    "convert_yaml_to_yaml",
 ]
 
 
@@ -143,6 +153,117 @@ def convert_xml_to_xml(input_path: Path, output_path: Path, encoding: str) -> No
     payload = input_path.read_text(encoding=encoding)
     output_path.write_text(payload, encoding=encoding)
     logging.info("Copied %s to %s", input_path, output_path)
+
+
+def convert_csv_to_yaml(input_path: Path, output_path: Path, delimiter: str, encoding: str) -> None:
+    """Write CSV rows as a YAML sequence of mappings, keeping field values as strings."""
+    rows = _read_csv_rows(input_path, delimiter=delimiter, encoding=encoding)
+    _write_yaml(output_path, rows, encoding=encoding)
+
+
+def convert_json_to_yaml(input_path: Path, output_path: Path, encoding: str) -> None:
+    """Write a JSON value as a YAML document."""
+    _write_yaml(output_path, _read_json(input_path, encoding=encoding), encoding=encoding)
+
+
+def convert_xml_to_yaml(input_path: Path, output_path: Path, encoding: str) -> None:
+    """Write XML elements as YAML, using the same structure as XML to JSON."""
+    data = _xml_to_dict(input_path.read_text(encoding=encoding))
+    _write_yaml(output_path, data, encoding=encoding)
+
+
+def convert_yaml_to_json(input_path: Path, output_path: Path, encoding: str) -> None:
+    """Write one YAML document as JSON."""
+    _write_json(output_path, _read_yaml(input_path, encoding=encoding), encoding=encoding)
+
+
+def convert_yaml_to_csv(input_path: Path, output_path: Path, delimiter: str, encoding: str) -> None:
+    """Convert a YAML sequence of mappings into CSV rows."""
+    data = _read_yaml(input_path, encoding=encoding)
+    if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+        raise ValueError("Input YAML must be a list of objects for CSV conversion.")
+    rows = [_normalise_row(row) for row in data]
+    _write_csv(output_path, rows, delimiter=delimiter, encoding=encoding)
+
+
+def convert_yaml_to_xml(input_path: Path, output_path: Path, encoding: str) -> None:
+    """Convert a YAML mapping with a single root element into XML."""
+    data = _read_yaml(input_path, encoding=encoding)
+    if not isinstance(data, dict):
+        raise ValueError("XML conversion expects a single root element.")
+    output_path.write_text(_dict_to_xml_string(data), encoding=encoding)
+
+
+def convert_yaml_to_yaml(input_path: Path, output_path: Path, encoding: str) -> None:
+    """Reformat one YAML document without expanding its aliases."""
+    data = yaml.safe_load(input_path.read_text(encoding=encoding))
+    _write_yaml(output_path, data, encoding=encoding)
+
+
+def _write_yaml(output_path: Path, data: Any, *, encoding: str) -> None:
+    payload = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    if "\x85" in payload:
+        # A literal NEL folds to a space on reload, even in mapping keys.
+        payload = yaml.safe_dump(data, allow_unicode=False, sort_keys=False)
+    output_path.write_text(payload, encoding=encoding)
+
+
+def _read_yaml(input_path: Path, *, encoding: str) -> Any:
+    """Map YAML values to the common data model before opening the destination."""
+    source = input_path.read_text(encoding=encoding)
+    data = _normalise_yaml(yaml.safe_load(source), {})
+    if _expanded_size(data, {}) > _yaml_expansion_limit(len(source)):
+        raise ValueError("YAML aliases expand beyond the conversion limit.")
+    return data
+
+
+def _yaml_expansion_limit(source_length: int) -> int:
+    """Budget for expanded nodes and string characters, not formatted bytes."""
+    return max(1_000_000, 20 * source_length)
+
+
+def _expanded_size(value: Any, sizes: dict[int, int]) -> int:
+    """Charge each occurrence, but traverse each normalised container only once."""
+    if isinstance(value, str):
+        return 1 + len(value)
+    if not isinstance(value, (list, dict)):
+        return 1
+    key = id(value)
+    if key not in sizes:
+        if isinstance(value, list):
+            sizes[key] = 1 + sum(_expanded_size(item, sizes) for item in value)
+        else:
+            sizes[key] = 1 + sum(
+                1 + len(name) + _expanded_size(item, sizes) for name, item in value.items()
+            )
+    return sizes[key]
+
+
+def _normalise_yaml(value: Any, seen: dict[int, Any]) -> Any:
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("Non-finite YAML numbers cannot be converted.")
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if not isinstance(value, (list, dict)):
+        raise ValueError(f"Unsupported YAML type: {type(value).__name__}")
+
+    # Normalise each container once, even when multiple aliases reference it.
+    # A pending container is an ancestor; only a reference back to it is recursive.
+    key = id(value)
+    if key in seen:
+        if seen[key] is None:
+            raise ValueError("Cannot convert a recursive YAML alias.")
+        return seen[key]
+    seen[key] = None
+    if isinstance(value, list):
+        seen[key] = [_normalise_yaml(item, seen) for item in value]
+    else:
+        if not all(isinstance(name, str) for name in value):
+            raise ValueError("YAML mapping keys must be strings.")
+        seen[key] = {name: _normalise_yaml(item, seen) for name, item in value.items()}
+    return seen[key]
 
 
 def _read_csv_rows(input_path: Path, *, delimiter: str, encoding: str) -> list[dict[str, str]]:
